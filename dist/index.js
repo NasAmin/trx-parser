@@ -303,6 +303,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.hasSuspiciousXmlConstructs = hasSuspiciousXmlConstructs;
 exports.transformTrxToJson = transformTrxToJson;
 exports.transformAllTrxToJson = transformAllTrxToJson;
 /* eslint-disable i18n-text/no-en */
@@ -313,6 +314,16 @@ const fast_xml_parser_1 = __nccwpck_require__(50591);
 const constants_1 = __nccwpck_require__(31810);
 const file_utils_1 = __nccwpck_require__(81714);
 const telemetry_service_1 = __nccwpck_require__(4356);
+const DTD_CONSTRUCT_PATTERN = /<!(?:DOCTYPE|ENTITY|NOTATION)\b/i;
+const CUSTOM_ENTITY_PATTERN = /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)[a-zA-Z_:][\w.:-]*;/;
+/**
+ * Check whether XML content contains DTD/entity declarations or non-standard entity references.
+ */
+function hasSuspiciousXmlConstructs(xmlData) {
+    const withoutCdata = xmlData.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
+    return (DTD_CONSTRUCT_PATTERN.test(withoutCdata) ||
+        CUSTOM_ENTITY_PATTERN.test(withoutCdata));
+}
 /**
  * Transform a single TRX file to JSON format with security validation
  */
@@ -335,11 +346,7 @@ async function transformTrxToJson(filePath) {
             throw new Error(`File too large: ${xmlData.length} bytes exceeds ${maxFileSize} bytes limit`);
         }
         // Security: Check for suspicious content before parsing
-        if (xmlData.includes('<!ENTITY') ||
-            xmlData.includes('<!DOCTYPE') ||
-            xmlData.includes('SYSTEM') ||
-            xmlData.includes('PUBLIC') ||
-            (xmlData.includes('&') && xmlData.includes(';'))) {
+        if (hasSuspiciousXmlConstructs(xmlData)) {
             core.warning('XML contains potentially dangerous constructs (entities, DTD references, or external references)');
             // For security, we could choose to reject such files entirely
             // throw new Error('XML contains potentially dangerous constructs and cannot be processed')
@@ -47825,6 +47832,361 @@ exports.PACKAGE_NAME = '@opentelemetry/instrumentation-mongoose';
 
 /***/ }),
 
+/***/ 87671:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+/*
+ * Copyright The OpenTelemetry Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MySQL2Instrumentation = void 0;
+var instrumentation_1 = __nccwpck_require__(25041);
+Object.defineProperty(exports, "MySQL2Instrumentation", ({ enumerable: true, get: function () { return instrumentation_1.MySQL2Instrumentation; } }));
+//# sourceMappingURL=index.js.map
+
+/***/ }),
+
+/***/ 25041:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+/*
+ * Copyright The OpenTelemetry Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.MySQL2Instrumentation = void 0;
+const api = __nccwpck_require__(63914);
+const instrumentation_1 = __nccwpck_require__(99272);
+const semantic_conventions_1 = __nccwpck_require__(13695);
+const sql_common_1 = __nccwpck_require__(51632);
+const utils_1 = __nccwpck_require__(78658);
+/** @knipignore */
+const version_1 = __nccwpck_require__(6887);
+const supportedVersions = ['>=1.4.2 <4'];
+class MySQL2Instrumentation extends instrumentation_1.InstrumentationBase {
+    static COMMON_ATTRIBUTES = {
+        [semantic_conventions_1.SEMATTRS_DB_SYSTEM]: semantic_conventions_1.DBSYSTEMVALUES_MYSQL,
+    };
+    constructor(config = {}) {
+        super(version_1.PACKAGE_NAME, version_1.PACKAGE_VERSION, config);
+    }
+    init() {
+        let format;
+        function setFormatFunction(moduleExports) {
+            if (!format && moduleExports.format) {
+                format = moduleExports.format;
+            }
+        }
+        const patch = (ConnectionPrototype) => {
+            if ((0, instrumentation_1.isWrapped)(ConnectionPrototype.query)) {
+                this._unwrap(ConnectionPrototype, 'query');
+            }
+            this._wrap(ConnectionPrototype, 'query', this._patchQuery(format, false));
+            if ((0, instrumentation_1.isWrapped)(ConnectionPrototype.execute)) {
+                this._unwrap(ConnectionPrototype, 'execute');
+            }
+            this._wrap(ConnectionPrototype, 'execute', this._patchQuery(format, true));
+        };
+        const unpatch = (ConnectionPrototype) => {
+            this._unwrap(ConnectionPrototype, 'query');
+            this._unwrap(ConnectionPrototype, 'execute');
+        };
+        return [
+            new instrumentation_1.InstrumentationNodeModuleDefinition('mysql2', supportedVersions, (moduleExports) => {
+                setFormatFunction(moduleExports);
+                return moduleExports;
+            }, () => { }, [
+                new instrumentation_1.InstrumentationNodeModuleFile('mysql2/promise.js', supportedVersions, (moduleExports) => {
+                    setFormatFunction(moduleExports);
+                    return moduleExports;
+                }, () => { }),
+                new instrumentation_1.InstrumentationNodeModuleFile('mysql2/lib/connection.js', supportedVersions, (moduleExports) => {
+                    const ConnectionPrototype = (0, utils_1.getConnectionPrototypeToInstrument)(moduleExports);
+                    patch(ConnectionPrototype);
+                    return moduleExports;
+                }, (moduleExports) => {
+                    if (moduleExports === undefined)
+                        return;
+                    const ConnectionPrototype = (0, utils_1.getConnectionPrototypeToInstrument)(moduleExports);
+                    unpatch(ConnectionPrototype);
+                }),
+            ]),
+        ];
+    }
+    _patchQuery(format, isPrepared) {
+        return (originalQuery) => {
+            const thisPlugin = this;
+            return function query(query, _valuesOrCallback, _callback) {
+                let values;
+                if (Array.isArray(_valuesOrCallback)) {
+                    values = _valuesOrCallback;
+                }
+                else if (arguments[2]) {
+                    values = [_valuesOrCallback];
+                }
+                const span = thisPlugin.tracer.startSpan((0, utils_1.getSpanName)(query), {
+                    kind: api.SpanKind.CLIENT,
+                    attributes: {
+                        ...MySQL2Instrumentation.COMMON_ATTRIBUTES,
+                        ...(0, utils_1.getConnectionAttributes)(this.config),
+                        [semantic_conventions_1.SEMATTRS_DB_STATEMENT]: (0, utils_1.getDbStatement)(query, format, values),
+                    },
+                });
+                if (!isPrepared &&
+                    thisPlugin.getConfig().addSqlCommenterCommentToQueries) {
+                    arguments[0] = query =
+                        typeof query === 'string'
+                            ? (0, sql_common_1.addSqlCommenterComment)(span, query)
+                            : Object.assign(query, {
+                                sql: (0, sql_common_1.addSqlCommenterComment)(span, query.sql),
+                            });
+                }
+                const endSpan = (0, utils_1.once)((err, results) => {
+                    if (err) {
+                        span.setStatus({
+                            code: api.SpanStatusCode.ERROR,
+                            message: err.message,
+                        });
+                    }
+                    else {
+                        const { responseHook } = thisPlugin.getConfig();
+                        if (typeof responseHook === 'function') {
+                            (0, instrumentation_1.safeExecuteInTheMiddle)(() => {
+                                responseHook(span, {
+                                    queryResults: results,
+                                });
+                            }, err => {
+                                if (err) {
+                                    thisPlugin._diag.warn('Failed executing responseHook', err);
+                                }
+                            }, true);
+                        }
+                    }
+                    span.end();
+                });
+                if (arguments.length === 1) {
+                    if (typeof query.onResult === 'function') {
+                        thisPlugin._wrap(query, 'onResult', thisPlugin._patchCallbackQuery(endSpan));
+                    }
+                    const streamableQuery = originalQuery.apply(this, arguments);
+                    // `end` in mysql behaves similarly to `result` in mysql2.
+                    streamableQuery
+                        .once('error', err => {
+                        endSpan(err);
+                    })
+                        .once('result', results => {
+                        endSpan(undefined, results);
+                    });
+                    return streamableQuery;
+                }
+                if (typeof arguments[1] === 'function') {
+                    thisPlugin._wrap(arguments, 1, thisPlugin._patchCallbackQuery(endSpan));
+                }
+                else if (typeof arguments[2] === 'function') {
+                    thisPlugin._wrap(arguments, 2, thisPlugin._patchCallbackQuery(endSpan));
+                }
+                return originalQuery.apply(this, arguments);
+            };
+        };
+    }
+    _patchCallbackQuery(endSpan) {
+        return (originalCallback) => {
+            return function (err, results, fields) {
+                endSpan(err, results);
+                return originalCallback(...arguments);
+            };
+        };
+    }
+}
+exports.MySQL2Instrumentation = MySQL2Instrumentation;
+//# sourceMappingURL=instrumentation.js.map
+
+/***/ }),
+
+/***/ 78658:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+/*
+ * Copyright The OpenTelemetry Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.getConnectionPrototypeToInstrument = exports.once = exports.getSpanName = exports.getDbStatement = exports.getConnectionAttributes = void 0;
+const semantic_conventions_1 = __nccwpck_require__(13695);
+/**
+ * Get an Attributes map from a mysql connection config object
+ *
+ * @param config ConnectionConfig
+ */
+function getConnectionAttributes(config) {
+    const { host, port, database, user } = getConfig(config);
+    const portNumber = parseInt(port, 10);
+    if (!isNaN(portNumber)) {
+        return {
+            [semantic_conventions_1.SEMATTRS_NET_PEER_NAME]: host,
+            [semantic_conventions_1.SEMATTRS_NET_PEER_PORT]: portNumber,
+            [semantic_conventions_1.SEMATTRS_DB_CONNECTION_STRING]: getJDBCString(host, port, database),
+            [semantic_conventions_1.SEMATTRS_DB_NAME]: database,
+            [semantic_conventions_1.SEMATTRS_DB_USER]: user,
+        };
+    }
+    return {
+        [semantic_conventions_1.SEMATTRS_NET_PEER_NAME]: host,
+        [semantic_conventions_1.SEMATTRS_DB_CONNECTION_STRING]: getJDBCString(host, port, database),
+        [semantic_conventions_1.SEMATTRS_DB_NAME]: database,
+        [semantic_conventions_1.SEMATTRS_DB_USER]: user,
+    };
+}
+exports.getConnectionAttributes = getConnectionAttributes;
+function getConfig(config) {
+    const { host, port, database, user } = (config && config.connectionConfig) || config || {};
+    return { host, port, database, user };
+}
+function getJDBCString(host, port, database) {
+    let jdbcString = `jdbc:mysql://${host || 'localhost'}`;
+    if (typeof port === 'number') {
+        jdbcString += `:${port}`;
+    }
+    if (typeof database === 'string') {
+        jdbcString += `/${database}`;
+    }
+    return jdbcString;
+}
+/**
+ * Conjures up the value for the db.statement attribute by formatting a SQL query.
+ *
+ * @returns the database statement being executed.
+ */
+function getDbStatement(query, format, values) {
+    if (!format) {
+        return typeof query === 'string' ? query : query.sql;
+    }
+    if (typeof query === 'string') {
+        return values ? format(query, values) : query;
+    }
+    else {
+        // According to https://github.com/mysqljs/mysql#performing-queries
+        // The values argument will override the values in the option object.
+        return values || query.values
+            ? format(query.sql, values || query.values)
+            : query.sql;
+    }
+}
+exports.getDbStatement = getDbStatement;
+/**
+ * The span name SHOULD be set to a low cardinality value
+ * representing the statement executed on the database.
+ *
+ * @returns SQL statement without variable arguments or SQL verb
+ */
+function getSpanName(query) {
+    const rawQuery = typeof query === 'object' ? query.sql : query;
+    // Extract the SQL verb
+    const firstSpace = rawQuery?.indexOf(' ');
+    if (typeof firstSpace === 'number' && firstSpace !== -1) {
+        return rawQuery?.substring(0, firstSpace);
+    }
+    return rawQuery;
+}
+exports.getSpanName = getSpanName;
+const once = (fn) => {
+    let called = false;
+    return (...args) => {
+        if (called)
+            return;
+        called = true;
+        return fn(...args);
+    };
+};
+exports.once = once;
+function getConnectionPrototypeToInstrument(connection) {
+    const connectionPrototype = connection.prototype;
+    const basePrototype = Object.getPrototypeOf(connectionPrototype);
+    // mysql2@3.11.5 included a refactoring, where most code was moved out of the `Connection` class and into a shared base
+    // so we need to instrument that instead, see https://github.com/sidorares/node-mysql2/pull/3081
+    // This checks if the functions we're instrumenting are there on the base - we cannot use the presence of a base
+    // prototype since EventEmitter is the base for mysql2@<=3.11.4
+    if (typeof basePrototype?.query === 'function' &&
+        typeof basePrototype?.execute === 'function') {
+        return basePrototype;
+    }
+    // otherwise instrument the connection directly.
+    return connectionPrototype;
+}
+exports.getConnectionPrototypeToInstrument = getConnectionPrototypeToInstrument;
+//# sourceMappingURL=utils.js.map
+
+/***/ }),
+
+/***/ 6887:
+/***/ ((__unused_webpack_module, exports) => {
+
+"use strict";
+
+/*
+ * Copyright The OpenTelemetry Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.PACKAGE_NAME = exports.PACKAGE_VERSION = void 0;
+// this is autogenerated file, see scripts/version-update.js
+exports.PACKAGE_VERSION = '0.49.0';
+exports.PACKAGE_NAME = '@opentelemetry/instrumentation-mysql2';
+//# sourceMappingURL=version.js.map
+
+/***/ }),
+
 /***/ 51859:
 /***/ ((__unused_webpack_module, exports) => {
 
@@ -48329,361 +48691,6 @@ exports.PACKAGE_NAME = exports.PACKAGE_VERSION = void 0;
 // this is autogenerated file, see scripts/version-update.js
 exports.PACKAGE_VERSION = '0.49.0';
 exports.PACKAGE_NAME = '@opentelemetry/instrumentation-mysql';
-//# sourceMappingURL=version.js.map
-
-/***/ }),
-
-/***/ 87671:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-"use strict";
-
-/*
- * Copyright The OpenTelemetry Authors
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.MySQL2Instrumentation = void 0;
-var instrumentation_1 = __nccwpck_require__(25041);
-Object.defineProperty(exports, "MySQL2Instrumentation", ({ enumerable: true, get: function () { return instrumentation_1.MySQL2Instrumentation; } }));
-//# sourceMappingURL=index.js.map
-
-/***/ }),
-
-/***/ 25041:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-"use strict";
-
-/*
- * Copyright The OpenTelemetry Authors
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.MySQL2Instrumentation = void 0;
-const api = __nccwpck_require__(63914);
-const instrumentation_1 = __nccwpck_require__(99272);
-const semantic_conventions_1 = __nccwpck_require__(13695);
-const sql_common_1 = __nccwpck_require__(51632);
-const utils_1 = __nccwpck_require__(78658);
-/** @knipignore */
-const version_1 = __nccwpck_require__(6887);
-const supportedVersions = ['>=1.4.2 <4'];
-class MySQL2Instrumentation extends instrumentation_1.InstrumentationBase {
-    static COMMON_ATTRIBUTES = {
-        [semantic_conventions_1.SEMATTRS_DB_SYSTEM]: semantic_conventions_1.DBSYSTEMVALUES_MYSQL,
-    };
-    constructor(config = {}) {
-        super(version_1.PACKAGE_NAME, version_1.PACKAGE_VERSION, config);
-    }
-    init() {
-        let format;
-        function setFormatFunction(moduleExports) {
-            if (!format && moduleExports.format) {
-                format = moduleExports.format;
-            }
-        }
-        const patch = (ConnectionPrototype) => {
-            if ((0, instrumentation_1.isWrapped)(ConnectionPrototype.query)) {
-                this._unwrap(ConnectionPrototype, 'query');
-            }
-            this._wrap(ConnectionPrototype, 'query', this._patchQuery(format, false));
-            if ((0, instrumentation_1.isWrapped)(ConnectionPrototype.execute)) {
-                this._unwrap(ConnectionPrototype, 'execute');
-            }
-            this._wrap(ConnectionPrototype, 'execute', this._patchQuery(format, true));
-        };
-        const unpatch = (ConnectionPrototype) => {
-            this._unwrap(ConnectionPrototype, 'query');
-            this._unwrap(ConnectionPrototype, 'execute');
-        };
-        return [
-            new instrumentation_1.InstrumentationNodeModuleDefinition('mysql2', supportedVersions, (moduleExports) => {
-                setFormatFunction(moduleExports);
-                return moduleExports;
-            }, () => { }, [
-                new instrumentation_1.InstrumentationNodeModuleFile('mysql2/promise.js', supportedVersions, (moduleExports) => {
-                    setFormatFunction(moduleExports);
-                    return moduleExports;
-                }, () => { }),
-                new instrumentation_1.InstrumentationNodeModuleFile('mysql2/lib/connection.js', supportedVersions, (moduleExports) => {
-                    const ConnectionPrototype = (0, utils_1.getConnectionPrototypeToInstrument)(moduleExports);
-                    patch(ConnectionPrototype);
-                    return moduleExports;
-                }, (moduleExports) => {
-                    if (moduleExports === undefined)
-                        return;
-                    const ConnectionPrototype = (0, utils_1.getConnectionPrototypeToInstrument)(moduleExports);
-                    unpatch(ConnectionPrototype);
-                }),
-            ]),
-        ];
-    }
-    _patchQuery(format, isPrepared) {
-        return (originalQuery) => {
-            const thisPlugin = this;
-            return function query(query, _valuesOrCallback, _callback) {
-                let values;
-                if (Array.isArray(_valuesOrCallback)) {
-                    values = _valuesOrCallback;
-                }
-                else if (arguments[2]) {
-                    values = [_valuesOrCallback];
-                }
-                const span = thisPlugin.tracer.startSpan((0, utils_1.getSpanName)(query), {
-                    kind: api.SpanKind.CLIENT,
-                    attributes: {
-                        ...MySQL2Instrumentation.COMMON_ATTRIBUTES,
-                        ...(0, utils_1.getConnectionAttributes)(this.config),
-                        [semantic_conventions_1.SEMATTRS_DB_STATEMENT]: (0, utils_1.getDbStatement)(query, format, values),
-                    },
-                });
-                if (!isPrepared &&
-                    thisPlugin.getConfig().addSqlCommenterCommentToQueries) {
-                    arguments[0] = query =
-                        typeof query === 'string'
-                            ? (0, sql_common_1.addSqlCommenterComment)(span, query)
-                            : Object.assign(query, {
-                                sql: (0, sql_common_1.addSqlCommenterComment)(span, query.sql),
-                            });
-                }
-                const endSpan = (0, utils_1.once)((err, results) => {
-                    if (err) {
-                        span.setStatus({
-                            code: api.SpanStatusCode.ERROR,
-                            message: err.message,
-                        });
-                    }
-                    else {
-                        const { responseHook } = thisPlugin.getConfig();
-                        if (typeof responseHook === 'function') {
-                            (0, instrumentation_1.safeExecuteInTheMiddle)(() => {
-                                responseHook(span, {
-                                    queryResults: results,
-                                });
-                            }, err => {
-                                if (err) {
-                                    thisPlugin._diag.warn('Failed executing responseHook', err);
-                                }
-                            }, true);
-                        }
-                    }
-                    span.end();
-                });
-                if (arguments.length === 1) {
-                    if (typeof query.onResult === 'function') {
-                        thisPlugin._wrap(query, 'onResult', thisPlugin._patchCallbackQuery(endSpan));
-                    }
-                    const streamableQuery = originalQuery.apply(this, arguments);
-                    // `end` in mysql behaves similarly to `result` in mysql2.
-                    streamableQuery
-                        .once('error', err => {
-                        endSpan(err);
-                    })
-                        .once('result', results => {
-                        endSpan(undefined, results);
-                    });
-                    return streamableQuery;
-                }
-                if (typeof arguments[1] === 'function') {
-                    thisPlugin._wrap(arguments, 1, thisPlugin._patchCallbackQuery(endSpan));
-                }
-                else if (typeof arguments[2] === 'function') {
-                    thisPlugin._wrap(arguments, 2, thisPlugin._patchCallbackQuery(endSpan));
-                }
-                return originalQuery.apply(this, arguments);
-            };
-        };
-    }
-    _patchCallbackQuery(endSpan) {
-        return (originalCallback) => {
-            return function (err, results, fields) {
-                endSpan(err, results);
-                return originalCallback(...arguments);
-            };
-        };
-    }
-}
-exports.MySQL2Instrumentation = MySQL2Instrumentation;
-//# sourceMappingURL=instrumentation.js.map
-
-/***/ }),
-
-/***/ 78658:
-/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
-
-"use strict";
-
-/*
- * Copyright The OpenTelemetry Authors
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.getConnectionPrototypeToInstrument = exports.once = exports.getSpanName = exports.getDbStatement = exports.getConnectionAttributes = void 0;
-const semantic_conventions_1 = __nccwpck_require__(13695);
-/**
- * Get an Attributes map from a mysql connection config object
- *
- * @param config ConnectionConfig
- */
-function getConnectionAttributes(config) {
-    const { host, port, database, user } = getConfig(config);
-    const portNumber = parseInt(port, 10);
-    if (!isNaN(portNumber)) {
-        return {
-            [semantic_conventions_1.SEMATTRS_NET_PEER_NAME]: host,
-            [semantic_conventions_1.SEMATTRS_NET_PEER_PORT]: portNumber,
-            [semantic_conventions_1.SEMATTRS_DB_CONNECTION_STRING]: getJDBCString(host, port, database),
-            [semantic_conventions_1.SEMATTRS_DB_NAME]: database,
-            [semantic_conventions_1.SEMATTRS_DB_USER]: user,
-        };
-    }
-    return {
-        [semantic_conventions_1.SEMATTRS_NET_PEER_NAME]: host,
-        [semantic_conventions_1.SEMATTRS_DB_CONNECTION_STRING]: getJDBCString(host, port, database),
-        [semantic_conventions_1.SEMATTRS_DB_NAME]: database,
-        [semantic_conventions_1.SEMATTRS_DB_USER]: user,
-    };
-}
-exports.getConnectionAttributes = getConnectionAttributes;
-function getConfig(config) {
-    const { host, port, database, user } = (config && config.connectionConfig) || config || {};
-    return { host, port, database, user };
-}
-function getJDBCString(host, port, database) {
-    let jdbcString = `jdbc:mysql://${host || 'localhost'}`;
-    if (typeof port === 'number') {
-        jdbcString += `:${port}`;
-    }
-    if (typeof database === 'string') {
-        jdbcString += `/${database}`;
-    }
-    return jdbcString;
-}
-/**
- * Conjures up the value for the db.statement attribute by formatting a SQL query.
- *
- * @returns the database statement being executed.
- */
-function getDbStatement(query, format, values) {
-    if (!format) {
-        return typeof query === 'string' ? query : query.sql;
-    }
-    if (typeof query === 'string') {
-        return values ? format(query, values) : query;
-    }
-    else {
-        // According to https://github.com/mysqljs/mysql#performing-queries
-        // The values argument will override the values in the option object.
-        return values || query.values
-            ? format(query.sql, values || query.values)
-            : query.sql;
-    }
-}
-exports.getDbStatement = getDbStatement;
-/**
- * The span name SHOULD be set to a low cardinality value
- * representing the statement executed on the database.
- *
- * @returns SQL statement without variable arguments or SQL verb
- */
-function getSpanName(query) {
-    const rawQuery = typeof query === 'object' ? query.sql : query;
-    // Extract the SQL verb
-    const firstSpace = rawQuery?.indexOf(' ');
-    if (typeof firstSpace === 'number' && firstSpace !== -1) {
-        return rawQuery?.substring(0, firstSpace);
-    }
-    return rawQuery;
-}
-exports.getSpanName = getSpanName;
-const once = (fn) => {
-    let called = false;
-    return (...args) => {
-        if (called)
-            return;
-        called = true;
-        return fn(...args);
-    };
-};
-exports.once = once;
-function getConnectionPrototypeToInstrument(connection) {
-    const connectionPrototype = connection.prototype;
-    const basePrototype = Object.getPrototypeOf(connectionPrototype);
-    // mysql2@3.11.5 included a refactoring, where most code was moved out of the `Connection` class and into a shared base
-    // so we need to instrument that instead, see https://github.com/sidorares/node-mysql2/pull/3081
-    // This checks if the functions we're instrumenting are there on the base - we cannot use the presence of a base
-    // prototype since EventEmitter is the base for mysql2@<=3.11.4
-    if (typeof basePrototype?.query === 'function' &&
-        typeof basePrototype?.execute === 'function') {
-        return basePrototype;
-    }
-    // otherwise instrument the connection directly.
-    return connectionPrototype;
-}
-exports.getConnectionPrototypeToInstrument = getConnectionPrototypeToInstrument;
-//# sourceMappingURL=utils.js.map
-
-/***/ }),
-
-/***/ 6887:
-/***/ ((__unused_webpack_module, exports) => {
-
-"use strict";
-
-/*
- * Copyright The OpenTelemetry Authors
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.PACKAGE_NAME = exports.PACKAGE_VERSION = void 0;
-// this is autogenerated file, see scripts/version-update.js
-exports.PACKAGE_VERSION = '0.49.0';
-exports.PACKAGE_NAME = '@opentelemetry/instrumentation-mysql2';
 //# sourceMappingURL=version.js.map
 
 /***/ }),
