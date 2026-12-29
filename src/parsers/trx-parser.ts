@@ -9,6 +9,21 @@ import {XML_PARSER_OPTIONS, XML_VALIDATOR_OPTIONS} from '../config/constants'
 import {readTrxFile} from '../utils/file-utils'
 import {withSpan} from '../services/telemetry-service'
 
+const DTD_CONSTRUCT_PATTERN = /<!(?:DOCTYPE|ENTITY|NOTATION)\b/i
+const CUSTOM_ENTITY_PATTERN =
+  /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)[a-zA-Z_:][\w.:-]*;/
+
+/**
+ * Check whether XML content contains DTD/entity declarations or non-standard entity references.
+ */
+export function hasSuspiciousXmlConstructs(xmlData: string): boolean {
+  const withoutCdata = xmlData.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '')
+  return (
+    DTD_CONSTRUCT_PATTERN.test(withoutCdata) ||
+    CUSTOM_ENTITY_PATTERN.test(withoutCdata)
+  )
+}
+
 /**
  * Transform a single TRX file to JSON format with security validation
  */
@@ -40,13 +55,7 @@ export async function transformTrxToJson(
     }
 
     // Security: Check for suspicious content before parsing
-    if (
-      xmlData.includes('<!ENTITY') ||
-      xmlData.includes('<!DOCTYPE') ||
-      xmlData.includes('SYSTEM') ||
-      xmlData.includes('PUBLIC') ||
-      (xmlData.includes('&') && xmlData.includes(';'))
-    ) {
+    if (hasSuspiciousXmlConstructs(xmlData)) {
       core.warning(
         'XML contains potentially dangerous constructs (entities, DTD references, or external references)'
       )
